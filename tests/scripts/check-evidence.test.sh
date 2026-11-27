@@ -229,6 +229,88 @@ for uncertainty in missing-declaration incomplete missing-environment missing-pl
   fi
 done
 
+with_exclude() {
+  awk -v line="    exclude: [$1]" '{print} /^    inputs:/ {print line}' "$project/.ai/sift/config/config.yaml" > "$d/config"
+  mv "$d/config" "$project/.ai/sift/config/config.yaml"
+}
+test_case "excluded derived caches leave the manifest stable"
+fixture
+with_exclude src/cache
+mkdir -p "$project/src/cache/editor"
+printf 'cache-1\n' > "$project/src/cache/editor/state"
+printf 'printf "cache-%%s\\n" "$RANDOM" > src/cache/editor/state\n' >> "$project/tests/check.sh"
+execute
+assert_eq 0 "$R_STATUS" 'a check that rewrites an excluded cache succeeds'
+evidence=$R_OUT
+if [ -f "$evidence" ]; then
+  assert_eq true "$(field "$evidence" stable)" 'a rewrite under an excluded path keeps the manifests equal'
+  assert_eq true "$(field "$evidence" complete)" 'an exclude inside an input is a complete declaration'
+  run_cmd "$project" bash "$CHECK" validate-declared "$evidence" suite development integrated "$project"
+  assert_eq 0 "$R_STATUS" 'evidence from a cache-writing check validates'
+  printf 'other\n' > "$project/src/cache/new-file"
+  mkdir "$project/src/cache/new-dir"
+  validate "$evidence"
+  assert_eq 0 "$R_STATUS" 'new files and folders under an excluded path do not invalidate'
+  execute
+  assert_eq "$evidence" "$R_OUT" 'a change under an excluded path reuses evidence'
+  assert_eq executed "$(cat "$COUNTER")" 'reuse does not run the command again'
+  rm -r "$project/src/cache"
+  validate "$evidence"
+  assert_eq 0 "$R_STATUS" 'a missing excluded path does not invalidate'
+  printf 'edit\n' >> "$project/src/code"
+  validate "$evidence"
+  assert_eq 1 "$R_STATUS" 'a change outside the excluded path still invalidates'
+  assert_contains "$R_OUT" $'reason\tchanged-inputs' 'the change outside the exclusion is changed-inputs'
+  execute
+  evidence=$R_OUT
+  mkdir "$project/src/cachefolder"
+  validate "$evidence"
+  assert_eq 1 "$R_STATUS" 'a new folder in the input still invalidates, also with a shared name prefix'
+fi
+fixture
+with_exclude "'src/[ab]'"
+printf 'a\n' > "$project/src/a"
+execute
+evidence=$R_OUT
+if [ -f "$evidence" ]; then
+  printf 'edit\n' >> "$project/src/a"
+  validate "$evidence"
+  assert_eq 1 "$R_STATUS" 'an excluded path matches literally, not as a find pattern'
+fi
+for bad_exclude in deps settings outside src/../deps /src/cache 'src/cache/'; do
+  fixture
+  with_exclude "'$bad_exclude'"
+  execute
+  assert_eq 0 "$R_STATUS" "exclude $bad_exclude permits normal execution"
+  evidence=$R_OUT
+  if [ -f "$evidence" ]; then
+    assert_eq false "$(field "$evidence" complete)" "exclude $bad_exclude makes the declaration incomplete"
+    run_cmd "$project" bash "$CHECK" validate-declared "$evidence" suite development integrated "$project"
+    assert_contains "$R_OUT" $'reason\tincomplete-declaration' "exclude $bad_exclude is reported as incomplete-declaration"
+  fi
+done
+fixture
+printf '    exclude: []\n' >> "$project/.ai/sift/config/config.yaml"
+execute
+if [ -f "$R_OUT" ]; then
+  assert_eq false "$(field "$R_OUT" complete)" 'an empty exclude list makes the declaration incomplete'
+fi
+
+test_case "a declaration without exclude keeps the earlier manifest"
+fixture
+execute
+evidence=$R_OUT
+if [ -f "$evidence" ]; then
+  manifest="${evidence%/*}/before.manifest"
+  assert_eq '' "$(awk -F '\t' '$1 != "file" && $1 != "directory" && $1 != "link" && $1 != "env" {print $1}' "$manifest" |
+    command grep -v -x -e identity-version -e check -e stage -e scope -e cwd -e config -e argv -e umask -e platform -e complete -e reason)" \
+    'the manifest has no new row kinds'
+  mkdir -p "$project/src/cache"
+  printf 'cache\n' > "$project/src/cache/state"
+  validate "$evidence"
+  assert_eq 1 "$R_STATUS" 'without exclude, a new cache file still invalidates'
+fi
+
 test_case "expected argv scope and stage are independent validation obligations"
 fixture
 execute

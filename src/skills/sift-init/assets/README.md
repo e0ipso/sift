@@ -86,7 +86,7 @@ Standalone use sets neither variable and writes no event.
 
 ### Verification declarations and evidence
 
-The optional `verification` mapping declares required checks with exactly these fields.
+The optional `verification` mapping declares required checks with exactly these fields, plus the optional `exclude` field below.
 This example assumes the files, directories and project environment stamps exist:
 
 <!-- @CHECK-DECLARATION: begin -->
@@ -125,6 +125,16 @@ Use existing literal worktree-relative paths without `..`, redundant `.` or trai
 
 Directory symlinks, link chains, special files and unreadable inputs disable reuse.
 Represent unsupported external dependencies with project-maintained stamp files included in `inputs`.
+
+The optional `exclude` field lists derived paths that the manifest skips, for example a cache that the command rewrites on each run:
+
+```yaml
+    inputs: [src, tests, deps, settings]
+    exclude: [src/.cache]
+```
+
+Each entry is a literal worktree-relative path with the same form as an `inputs` entry. It must be strictly inside one `inputs` entry, else the declaration is incomplete.
+The manifest leaves out the excluded path and everything below it. The path does not need to exist. Exclude only state that cannot change the check result.
 
 `environment` lists variables with nonempty values that identify the required environment. `platform` names a nonempty variable identifying the platform obligation.
 The helper also records `uname -srm` and the caller's umask. It hashes values without publishing them.
@@ -208,6 +218,8 @@ Event outcomes alone cannot prove final verification. Execute invalidated obliga
 Snapshots cannot detect transient restored mutations or undeclared state. Final validation requires quiescent inputs and honest completeness declarations.
 
 Migration is additive. Update Drain and refresh the shipped README. Existing configuration and logs need no conversion.
+A declaration without `exclude` gives the same manifest as before, so its existing evidence stays valid.
+Older Drain copies treat `exclude` as an unknown field and run the check without reuse. Add `exclude` only after you update Drain.
 
 Add declarations only when their completeness is established. Absent declarations require conservative execution and are not setup errors.
 

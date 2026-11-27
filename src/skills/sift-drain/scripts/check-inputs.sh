@@ -53,8 +53,35 @@ check_member() {
     return 1
   fi
 }
+# Escape find pattern characters so that each excluded path matches literally.
+check_find_literal() {
+  local value=$1 out='' c i
+  for ((i = 0; i < ${#value}; i++)); do
+    c=${value:i:1}
+    case "$c" in '*'|'?'|'['|']'|'\\') out="$out\\$c" ;; *) out="$out$c" ;; esac
+  done
+  printf '%s' "$out"
+}
+# Each excluded path must be strictly inside a declared input.
+check_excludes() {
+  local exclude input inside
+  for exclude in ${EXCLUDES[@]+"${EXCLUDES[@]}"}; do
+    check_relative "$exclude" || return 1
+    inside=false
+    for input in "${INPUTS[@]}"; do
+      case "$exclude" in "$input"/*) inside=true ;; esac
+    done
+    [ "$inside" = true ] || return 1
+  done
+}
+# Excluded paths and everything below them are pruned and never hashed.
 check_members() {
-  local input path parent
+  local input path parent exclude
+  local prune=()
+  for exclude in ${EXCLUDES[@]+"${EXCLUDES[@]}"}; do
+    [ "${#prune[@]}" -eq 0 ] || prune+=(-o)
+    prune+=(-path "./$(check_find_literal "$exclude")")
+  done
   for input in "${INPUTS[@]}"; do
     check_relative "$input" || return 1
     # Refuse hidden directory-link traversal in a declared nested root.
@@ -63,7 +90,11 @@ check_members() {
       parent=$(dirname "$parent")
       [ ! -L "$WORKTREE/$parent" ] || return 1
     done
-    (cd "$WORKTREE" && find "./$input" -print0) |
+    if [ "${#prune[@]}" -eq 0 ]; then
+      (cd "$WORKTREE" && find "./$input" -print0)
+    else
+      (cd "$WORKTREE" && find "./$input" \( "${prune[@]}" \) -prune -o -print0)
+    fi |
       while IFS= read -r -d '' path; do
         check_member "${path#./}" || exit 1
       done || return 1
@@ -74,12 +105,13 @@ check_members() {
 check_snapshot() {
   local declaration key value config_hash config_after platform cwd_actual
   local complete=true reason=complete seen_complete='' declared_stage='' declared_scope='' declared_cwd='' required=''
-  local INPUTS=() ENVS=() DECLARED_ARGV=() platform_name='' declared_argv_hash
+  local INPUTS=() EXCLUDES=() ENVS=() DECLARED_ARGV=() platform_name='' declared_argv_hash
   config_hash=$(check_hash < "$SIFT/config/config.yaml") || config_hash=unavailable
   if declaration=$(SIFT_CHECK_ID="$CHECK_ID" LC_ALL=C awk -f "$HERE/check-declaration.awk" "$SIFT/config/config.yaml" 2>/dev/null); then
     while IFS=$'\t' read -r key value; do
       case "$key" in
-        inputs) INPUTS+=("$value") ;; environment) ENVS+=("$value") ;;
+        inputs) INPUTS+=("$value") ;; exclude) EXCLUDES+=("$value") ;;
+        environment) ENVS+=("$value") ;;
         command) DECLARED_ARGV+=("$value") ;;
         complete) seen_complete=$value ;; stage) declared_stage=$value ;;
         scope) declared_scope=$value ;; cwd) declared_cwd=$value ;;
@@ -92,6 +124,7 @@ check_snapshot() {
        [ "$LOGICAL_CWD" != "$declared_cwd" ] || [ "$ARGV_HASH" != "$declared_argv_hash" ]; then
       complete=false; reason=incomplete-declaration
     fi
+    if ! check_excludes; then complete=false; reason=incomplete-declaration; fi
   else
     complete=false; reason=incomplete-declaration
   fi

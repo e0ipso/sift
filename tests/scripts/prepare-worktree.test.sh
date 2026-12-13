@@ -5,6 +5,7 @@ DIR="$(cd "$(dirname "$0")" && pwd -P)"
 . "$DIR/../lib/harness.sh"
 . "$DIR/../lib/recipes.sh"
 PREPARE="$REPO_ROOT/src/skills/sift-drain/scripts/prepare-worktree.sh"
+PREPARE_PAIR="$REPO_ROOT/src/skills/sift-drain/scripts/prepare-worktree-pair.sh"
 DRAINLOG="$REPO_ROOT/src/skills/sift-drain/scripts/drain-log.sh"
 
 event_fixture() {
@@ -53,14 +54,19 @@ EOF
 }
 
 event_field() {
-  local root want_kind want_key f fields kind
-  root="$1"; want_kind="$2"; want_key="$3"
+  local root want_kind want_key want_attempt f fields
+  root="$1"; want_kind="$2"; want_key="$3"; want_attempt="${4:-}"
   find "$root/.ai/sift/runs/run-fixture/events" -name event.md -type f 2>/dev/null |
     LC_ALL=C sort | while IFS= read -r f; do
       fields="$(env SIFT_ROOT="$root" "$DRAINLOG" event-fields "$f")" || exit
-      kind="$(printf '%s\n' "$fields" | awk -F '\t' '$1 == "kind" { print $2 }')"
-      [ "$kind" = "$want_kind" ] || continue
-      printf '%s\n' "$fields" | awk -F '\t' -v key="$want_key" '$1 == key { print $2 }'
+      printf '%s\n' "$fields" | awk -F '\t' -v kind="$want_kind" -v key="$want_key" \
+        -v attempt="$want_attempt" '
+          { field[$1] = $2 }
+          END {
+            if (field["kind"] == kind && (key in field) && (!length(attempt) || field["attempt_id"] == attempt))
+              print field[key]
+          }
+        '
     done
 }
 
@@ -336,4 +342,128 @@ run_cmd "$d" "$PREPARE" main task/dangling "$worker"
 assert_eq 1 "$R_STATUS" "a dangling hook symlink exits 1"
 assert_no_dir "$worker" "no worktree directory is created for a dangling hook"
 assert_eq "" "$(git -C "$d" branch --list task/dangling)" "no branch is created for a dangling hook"
+
+test_case "parallel preparation needs an explicit opt-in and accepts exactly two workers"
+d="$(event_fixture)"
+worktrees="$(newdir)"
+pair=(main attempt-first task/pair-first "$worktrees/first" attempt-second task/pair-second "$worktrees/second")
+run_cmd "$d" env SIFT_ROOT="$d" SIFT_PREPARE_RUN_ID=run-fixture "$PREPARE_PAIR" "${pair[@]}"
+assert_eq 2 "$R_STATUS" "a pair requires explicit confirmation of parallel-safe setup"
+assert_contains "$R_ERR" '--parallel-safe' "the opt-in is named in the usage"
+run_cmd "$d" env SIFT_ROOT="$d" SIFT_PREPARE_RUN_ID=run-fixture "$PREPARE_PAIR" --parallel-safe \
+  "${pair[@]}" attempt-third task/pair-third "$worktrees/third"
+assert_eq 2 "$R_STATUS" "a third worker is rejected before preparation"
+assert_contains "$R_ERR" 'usage:' "the cap failure reports the accepted arguments"
+assert_eq '' "$R_OUT" "a rejected batch issues no worker receipts"
+assert_eq '' "$(git -C "$d" branch --list 'task/*')" "rejected batches leave branches alone"
+assert_eq '' "$(find "$worktrees" -mindepth 1 -print)" "rejected batches create no worktree directories"
+assert_no_dir "$d/.ai/sift/runs" "rejected batches publish no preparation spans"
+ln -s "$worktrees" "$d/alias"
+for path in "$d/alias/one" "$d/alias/one/child"; do
+  run_cmd "$d" env SIFT_ROOT="$d" SIFT_PREPARE_RUN_ID=run-fixture "$PREPARE_PAIR" --parallel-safe \
+    main attempt-one task/one "$worktrees/one" attempt-two task/two "$path"
+  assert_eq 2 "$R_STATUS" "aliased or nested worktrees are refused before setup"
+  assert_no_dir "$worktrees/one" "neither worker starts with overlapping paths"
+done
+
+test_case "a failed setup and a ready worker retain separate receipts and preparation spans"
+first="$worktrees/first"
+second="$worktrees/second worker"
+cat > "$d/.ai/sift/config/worktree-setup" <<'EOF'
+#!/usr/bin/env bash
+printf 'hook for %s\n' "$SIFT_BRANCH"
+if [ "$SIFT_BRANCH" = task/pair-first ]; then exit 7; fi
+EOF
+chmod +x "$d/.ai/sift/config/worktree-setup"
+before="$(tree_digest "$d/.ai/sift/open")"
+run_cmd "$d" env SIFT_ROOT="$d" SIFT_PREPARE_RUN_ID=run-fixture \
+  SIFT_PREPARE_ATTEMPT_ID=attempt-inherited "$PREPARE_PAIR" --parallel-safe main \
+  attempt-first task/pair-first "$first" attempt-second task/pair-second "$second"
+assert_eq 1 "$R_STATUS" "the aggregate status signals partial failure"
+assert_eq "$(printf 'attempt-first\t3\nattempt-second\t0')" "$R_OUT" \
+  "both worker receipts name the attempt and status in input order"
+assert_contains "$R_ERR" 'hook exit 7' "the original setup diagnosis survives"
+assert_contains "$R_ERR" "worktree=$second" "the original ready worktree metadata survives"
+assert_eq task/pair-first "$(git -C "$first" branch --show-current)" "the failed worktree is kept"
+assert_eq task/pair-second "$(git -C "$second" branch --show-current)" "the ready worktree is usable"
+assert_eq main "$(git -C "$d" branch --show-current)" "the integration branch stays checked out"
+assert_eq "$before" "$(tree_digest "$d/.ai/sift/open")" "live tickets are unchanged"
+assert_eq "$(printf 'attempt-first\nattempt-second')" \
+  "$(event_field "$d" span-start attempt_id | LC_ALL=C sort)" "each worker starts one span under its own attempt"
+first_span="$(event_field "$d" span-start span_id attempt-first)"
+second_span="$(event_field "$d" span-start span_id attempt-second)"
+assert_ne "$first_span" "$second_span" "preparation spans have distinct identities"
+assert_eq "$first_span" "$(event_field "$d" span-end span_id attempt-first)" "the failed span closes"
+assert_eq "$second_span" "$(event_field "$d" span-end span_id attempt-second)" "the ready span closes"
+assert_eq hook-exit-7 "$(event_field "$d" span-end reason_detail attempt-first)" "the failed span retains the hook status"
+assert_eq 'done' "$(event_field "$d" span-end outcome attempt-second)" "the ready span records success"
+
+test_case "two successful setup hooks overlap and share one base resolution"
+d="$(event_fixture)"
+worktrees="$(newdir)"
+git_fixture="$(newdir)"
+mkdir "$git_fixture/bin"
+real_git="$(type -P git)"
+cat > "$git_fixture/bin/git" <<EOF
+#!/usr/bin/env bash
+if [ "\$#" -eq 3 ] && [ "\$1" = rev-parse ] && [ "\$2" = --verify ] && [ "\$3" = 'main^{commit}' ]; then
+  printf 'main resolved\n' >> '$git_fixture/base-lookups'
+fi
+exec '$real_git' "\$@"
+EOF
+chmod +x "$git_fixture/bin/git"
+cat > "$d/.ai/sift/config/worktree-setup" <<'EOF'
+#!/usr/bin/env bash
+case "$SIFT_BRANCH" in
+  task/overlap-first) peer=second ;;
+  task/overlap-second) peer=first ;;
+  *) exit 9 ;;
+esac
+: > .setup-started
+deadline=$((SECONDS + 5))
+until [ -f "${SIFT_WORKTREE%/*}/$peer/.setup-started" ]; do
+  # Either hook can reach the rendezvous first. Fail within five seconds if the other never starts.
+  [ "$SECONDS" -lt "$deadline" ] || exit 8
+done
+EOF
+chmod +x "$d/.ai/sift/config/worktree-setup"
+run_cmd "$d" env PATH="$git_fixture/bin:$PATH" SIFT_ROOT="$d" SIFT_PREPARE_RUN_ID=run-fixture \
+  "$PREPARE_PAIR" --parallel-safe main attempt-overlap-first task/overlap-first "$worktrees/first" \
+  attempt-overlap-second task/overlap-second "$worktrees/second"
+assert_eq 0 "$R_STATUS" "both hooks finish after seeing that their peer started"
+assert_eq "$(printf 'attempt-overlap-first\t0\nattempt-overlap-second\t0')" "$R_OUT" \
+  "both overlapping workers are ready"
+assert_eq 'main resolved' "$(cat "$git_fixture/base-lookups")" "the coordinator resolves the base ref once"
+base="$(git -C "$d" rev-parse HEAD)"
+assert_eq "$base" "$(git -C "$worktrees/first" rev-parse HEAD)" "the first worker starts at the shared base"
+assert_eq "$base" "$(git -C "$worktrees/second" rev-parse HEAD)" "the second worker starts at the shared base"
+
+test_case "a termination request waits for both setups and returns their receipts"
+d="$(event_fixture)"
+worktrees="$(newdir)"
+cat > "$d/.ai/sift/config/worktree-setup" <<'EOF'
+#!/usr/bin/env bash
+: > "$SIFT_ROOT/$SIFT_BRANCH.started"
+sleep 1
+: > "$SIFT_ROOT/$SIFT_BRANCH.finished"
+EOF
+chmod +x "$d/.ai/sift/config/worktree-setup"
+(
+  cd "$d" || exit 1
+  export SIFT_ROOT="$d" SIFT_PREPARE_RUN_ID=run-fixture
+  exec "$PREPARE_PAIR" --parallel-safe main attempt-a a "$worktrees/a" attempt-b b "$worktrees/b"
+) > "$d/receipts" 2> "$d/messages" &
+pid=$!
+deadline=$((SECONDS + 5))
+until [ -f "$d/a.started" ] && [ -f "$d/b.started" ]; do
+  [ "$SECONDS" -lt "$deadline" ] || break
+  sleep 0.05
+done
+kill -TERM "$pid"
+status=0
+wait "$pid" || status=$?
+assert_eq 143 "$status" "the coordinator sees the signal status"
+assert_file "$d/a.finished" "the first hook has finished before return"
+assert_file "$d/b.finished" "the second hook has finished before return"
+assert_eq "$(printf 'attempt-a\t0\nattempt-b\t0')" "$(cat "$d/receipts")" "both child statuses survive"
 summary

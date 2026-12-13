@@ -77,6 +77,38 @@ if [ -f "$evidence" ]; then
   done <<< "$events"
 fi
 
+test_case "lookup hashes only plausible producers and preserves the last miss reason"
+fixture
+execute
+assert_eq 0 "$R_STATUS" 'create a producer for the old inputs'
+old="$d/evidence/check.01"
+mv "${R_OUT%/*}" "$old"
+printf 'new\n' > "$project/src/code"
+execute
+assert_eq changed-inputs "$(field "$R_OUT" reason)" 'a stale producer gives the original miss reason'
+new="$d/evidence/check.02"
+mv "${R_OUT%/*}" "$new"
+mkdir "$d/bin"
+export REAL_GIT OLD_LOG="$old/raw.log" NEW_LOG="$new/raw.log" PROBE="$d/probe"
+REAL_GIT=$(type -P git)
+cat > "$d/bin/git" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = hash-object ]; then
+  if [ /dev/stdin -ef "$OLD_LOG" ]; then echo old >> "$PROBE"; fi
+  if [ /dev/stdin -ef "$NEW_LOG" ]; then echo new >> "$PROBE"; fi
+fi
+exec "$REAL_GIT" "$@"
+EOF
+chmod +x "$d/bin/git"
+PATH="$d/bin:$PATH" execute
+assert_eq "$new/evidence.md" "$R_OUT" 'a later matching producer is reused'
+assert_eq new "$(cat "$PROBE")" 'only the matching log is hashed'
+printf 'damage\n' >> "$NEW_LOG"
+PATH="$d/bin:$PATH" execute
+assert_eq missing-evidence "$(field "$R_OUT" reason)" 'a matching hash hint cannot bypass log validation'
+assert_eq 3 "$(wc -l < "$COUNTER" | tr -d ' ')" 'invalid evidence requires another execution'
+unset REAL_GIT OLD_LOG NEW_LOG PROBE
+
 test_case "a one-word command runs with the callers umask and validates"
 fixture
 sed "s/    command:.*/    command: [true]/" "$project/.ai/sift/config/config.yaml" > "$d/config"
@@ -528,5 +560,135 @@ EOF
   done
 done
 unset CHECK_CLOCK_DONE CHECK_CLOCK_CASE
+
+test_case "input scans preserve filenames, raw blobs and modes in both Git formats"
+shell_path=$(newdir)
+for utility in awk bash basename cat chmod cmp date dirname env find git head ln ls mkdir mktemp mv od readlink rm sed sort tr uname; do
+  ln -s "$(type -P "$utility")" "$shell_path/$utility"
+done
+for object_format in sha1 sha256; do
+  fixture
+  if [ "$object_format" = sha256 ]; then
+    if ! git -C "$project" init -q --object-format=sha256 2>/dev/null; then
+      skip 'SHA-256 scan comparison' 'Git lacks SHA-256 support'
+      continue
+    fi
+  else
+    git -C "$project" init -q
+  fi
+  printf 'src/filter text eol=lf\n' > "$project/.gitattributes"
+  printf 'src/ignored\n' > "$project/.gitignore"
+  printf 'raw\r\n' > "$project/src/filter"
+  printf 'ignored\n' > "$project/src/ignored"
+  git -C "$project" add src/code
+  unusual=$'src/--name with ["\\] and a tab\tline\r\nbreak-\303\261'
+  printf 'untracked\n' > "$project/$unusual"
+  chmod 644 "$project/$unusual" "$project/src/ignored" "$project/src/filter"
+  mkdir "$project/src/empty"
+  long_name=$(printf 'a%.0s' {1..64})
+  target="$(cd "$d" && pwd -P)/$long_name"$'\n'
+  printf 'link target\n' > "$target"
+  chmod 750 "$target"
+  ln -s "$target" "$project/src/link"
+  with_exclude "'src/[ab]'"
+  ln -s nowhere "$project/src/[ab]"
+
+  PATH="$shell_path" execute
+  assert_eq 0 "$R_STATUS" "$object_format runs without Python on PATH"
+  fallback=$R_OUT
+  assert_file "$fallback" "$object_format shell scan publishes evidence"
+  if [ -f "$fallback" ]; then
+    manifest="${fallback%/*}/before.manifest"
+    assert_eq true "$(field "$manifest" complete)" "$object_format shell scan is complete"
+    for member in "$unusual" src/ignored src/filter; do
+      encoded=$(printf '%s' "$member" | od -An -v -tx1 | tr -d ' \n')
+      hash=$(git -C "$project" hash-object --stdin < "$project/$member")
+      assert_contains "$(cat "$manifest")" "$(printf 'file\t%s\t-rw-r--r--\t%s' "$encoded" "$hash")" \
+        "$object_format hashes raw bytes for $(printf '%q' "$member")"
+    done
+    link_encoded=$(printf '%s' src/link | od -An -v -tx1 | tr -d ' \n')
+    target_encoded=$(printf '%s\n' "$target" | od -An -v -tx1 | tr -d ' \n')
+    link_mode=$(LC_ALL=C ls -ld "$project/src/link" | awk 'NR == 1 {print substr($1,1,10)}')
+    hash=$(git -C "$project" hash-object --stdin < "$target")
+    assert_contains "$(cat "$manifest")" "$(printf 'link\t%s\t%s\t%s\t-rwxr-x---\t%s' "$link_encoded" "$link_mode" "$target_encoded" "$hash")" \
+      "$object_format link identity keeps every target byte and its mode"
+    if command -v python3 >/dev/null 2>&1; then
+      mkdir "$d/accelerated"
+      attempt='attempt-accelerated'
+      SIFT_EVIDENCE_DIR="$d/accelerated" GIT_TRACE="$d/git-trace" execute
+      assert_eq 0 "$R_STATUS" "$object_format accelerated check succeeds"
+      assert_file "$R_OUT" "$object_format accelerated scan publishes evidence"
+      assert_same "$manifest" "${R_OUT%/*}/before.manifest" "$object_format scanners produce identical manifest bytes"
+      assert_eq 2 "$(grep -c 'hash-object --no-filters --stdin-paths' "$d/git-trace")" "$object_format hashes once per snapshot"
+      validate "$fallback"
+      assert_eq 0 "$R_STATUS" "$object_format accelerated validator accepts shell evidence"
+    else
+      skip "$object_format accelerated scan comparison" 'Python 3 is unavailable'
+    fi
+  fi
+done
+
+test_case "input scans make incomplete observations for missing files and uncertain links"
+for obstruction in missing-input broken-link link-directory link-parent nested-input; do
+  fixture
+  case "$obstruction" in
+    missing-input) rm "$project/settings" ;;
+    broken-link) ln -s missing "$project/src/link" ;;
+    link-directory) ln -s ../deps "$project/src/link" ;;
+    link-parent)
+      ln -s deps "$project/alias"
+      ln -s ../alias/lock "$project/src/link" ;;
+    nested-input)
+      ln -s deps "$project/alias"
+      sed 's/inputs: .*/inputs: [src, tests, alias\/lock]/' "$project/.ai/sift/config/config.yaml" > "$d/config"
+      mv "$d/config" "$project/.ai/sift/config/config.yaml" ;;
+  esac
+  PATH="$shell_path" execute
+  assert_eq 0 "$R_STATUS" "$obstruction still runs the command without Python"
+  shell_manifest="${R_OUT%/*}/before.manifest"
+  assert_eq false "$(field "$shell_manifest" complete)" "$obstruction gives incomplete shell evidence"
+  assert_eq unavailable-inputs "$(field "$shell_manifest" reason)" "$obstruction reports unavailable inputs"
+  if command -v python3 >/dev/null 2>&1; then
+    mkdir "$d/accelerated"
+    attempt='attempt-accelerated'
+    SIFT_EVIDENCE_DIR="$d/accelerated" execute
+    assert_eq 0 "$R_STATUS" "$obstruction still runs the command with Python"
+    assert_same "$shell_manifest" "${R_OUT%/*}/before.manifest" "$obstruction has the same incomplete manifest"
+  fi
+done
+
+test_case "an unavailable Python installation falls back to the shell"
+fixture
+mkdir "$d/bin"
+printf '#!/bin/sh\nexit 1\n' > "$d/bin/python3"
+chmod +x "$d/bin/python3"
+PATH="$d/bin:$PATH" execute
+assert_eq 0 "$R_STATUS" 'the check runs despite a Python launcher stub'
+assert_eq true "$(field "$R_OUT" complete)" 'the shell produces complete evidence'
+
+test_case "an incomplete Git hash batch cannot produce reusable evidence"
+if command -v python3 >/dev/null 2>&1; then
+  fixture
+  mkdir "$d/bin"
+  export HASH_BATCH_GIT
+  HASH_BATCH_GIT=$(type -P git)
+  cat > "$d/bin/git" <<'EOF'
+#!/usr/bin/env bash
+set -o pipefail
+if [ "$1" = hash-object ] && [ "$2" = --no-filters ]; then
+  "$HASH_BATCH_GIT" "$@" | awk 'NR == 1 {print}'
+else
+  exec "$HASH_BATCH_GIT" "$@"
+fi
+EOF
+  chmod +x "$d/bin/git"
+  PATH="$d/bin:$PATH" execute
+  assert_eq 0 "$R_STATUS" 'an incomplete hash batch still permits the command'
+  assert_eq false "$(field "$R_OUT" complete)" 'an incomplete hash batch cannot produce complete evidence'
+  assert_eq unavailable-inputs "$(field "$R_OUT" reason)" 'an incomplete hash batch reports unavailable inputs'
+  unset HASH_BATCH_GIT
+else
+  skip 'incomplete Git hash batch' 'Python 3 is unavailable'
+fi
 
 summary

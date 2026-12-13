@@ -264,6 +264,30 @@ check "$d"
 assert_eq 1 "$R_STATUS" "exits 1"
 assert_contains "$R_OUT" '! NO RESOLUTION: SFT-0001' "a bare key is not a resolution"
 
+test_case "one front-matter scan checks resolutions and quoted dependency lists"
+d="$(newdir)"; make_tree "$d"
+archived "$d" SFT-0001 one One
+ticket "$d" archive backlog/bug SFT-0002 two Two 'status: done' 'resolution: "" # empty' \
+  "depends_on: ['SFT-0001', \"SFT-9999\"]" > /dev/null
+mkdir "$d/bin"
+export AWK_CALLS="$d/calls" REAL_AWK
+REAL_AWK=$(type -P awk)
+cat > "$d/bin/awk" <<'EOF'
+#!/usr/bin/env bash
+for arg in "$@"; do
+  case "$arg" in */SFT-*.md) echo read >> "$AWK_CALLS" ;; esac
+done
+exec "$REAL_AWK" "$@"
+EOF
+chmod +x "$d/bin/awk"
+PATH="$d/bin:$PATH" check "$d"
+assert_eq 1 "$R_STATUS" 'bad resolution and missing dependency are still detected'
+assert_contains "$R_OUT" '! NO RESOLUTION: SFT-0002' 'the previous resolution is cleared'
+assert_contains "$R_OUT" 'depends_on SFT-9999' 'the missing ID is reported'
+assert_contains "$R_OUT" 'FAIL: 2 violation(s)' 'quoted resolved ID is accepted'
+assert_eq 2 "$(wc -l < "$AWK_CALLS" | tr -d ' ')" 'each ticket is read once'
+unset AWK_CALLS REAL_AWK
+
 test_case "a status that contradicts its bucket is reported, both ways round"
 d="$(newdir)"; make_tree "$d"
 ticket "$d" open backlog/bug SFT-0001 one 'One' 'status: done' > /dev/null

@@ -75,6 +75,7 @@ scripts/next-ticket.sh --group   # optional cluster hint for planning a sitting
 scripts/ticket-check.sh
 scripts/reserve-ids.sh <count>
 scripts/prepare-worktree.sh <base> <branch> <absolute-new-path>  # exit 3: setup failed, worktree kept
+scripts/prepare-worktree-pair.sh --parallel-safe <base> <attempt-1> <branch-1> <path-1> <attempt-2> <branch-2> <path-2>
 scripts/drain-log.sh event KIND key=value...
 scripts/drain-log.sh event-fields EVENT_RECORD
 scripts/drain-log.sh report-events RUN_ID INTEGRATED_WORKTREE
@@ -91,6 +92,9 @@ with ticketless legacy phase stamps. drain-log.sh report remains the read-only l
 
 Do not hand-edit RUNLOG.md, event records or evidence manifests. Helpers return structured
 proof. Coordinator source/diff/raw-log reading boundaries remain unchanged.
+
+The evidence helper batches Git hashes when Python 3 is available. The shell
+scanner works without Python. Both read the live inputs on each observation.
 
 Use `find` and `command grep`, or no-ignore search, inside the usually ignored tracker.
 
@@ -111,6 +115,7 @@ Repeat while this wave has dispatchable work:
    Rebuild dependency and overlapping-write edges. Fill available slots with ready, non-overlapping sittings.
 2. Follow Execution evidence for publication, ordered membership, class, correlation and retry identities before preparation.
    Run `prepare-worktree.sh` from the original repository with `SIFT_ROOT`, `SIFT_PREPARE_RUN_ID` and `SIFT_PREPARE_ATTEMPT_ID`.
+   For two independent ready sittings, use `prepare-worktree-pair.sh` when the setup and resource conditions in Execution evidence allow it. Check both receipts before dispatch.
 
    Pass the prepared path as `PROJECT_ROOT`, its branch, and the original root as `SIFT_ROOT`.
    Keep the integration checkout for landings. Workers use absolute tracker paths, never a replacement `.ai/sift` symlink.
@@ -133,7 +138,10 @@ Repeat while this wave has dispatchable work:
    Land one commit per ticket, naming its ID and including implementation and tracked tracker changes.
 6. Assign follow-ups to this or later waves. Record their actual origin links under Execution evidence.
 
-   Run `ticket-check.sh` after bookkeeping and fix findings. Report each ticket and every self-filed ID.
+   Run `ticket-check.sh` after bookkeeping and fix findings. In the same tool call,
+   on success, collect wave status and the next ticket snapshot and delta. Keep
+   the previous snapshot until you have read all required pages. Report each
+   ticket and every self-filed ID.
    Rebuild the graph and dispatch ready sittings.
 
 **Failure policy:** retry failed tickets once with their failure context.

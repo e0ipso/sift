@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Internal evidence identity functions, sourced by check-evidence.sh.
 check_hash() { git hash-object --stdin; }
-check_hex() { od -An -tx1 | tr -d ' \n'; }
+check_hex() { od -An -v -tx1 | tr -d ' \n'; }
 check_id() {
   case "$1" in ''|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-]*|[._-]*) return 1 ;; esac
   [ "${#1}" -le 128 ]
@@ -23,31 +23,33 @@ check_environment() {
     printf 'env\t%s\t%s\n' "$name" "$(printf '%s\0' "$value" | check_hash)" || return 1
   done
 }
-check_mode() { LC_ALL=C ls -ld "$1" | awk '{print substr($1,1,10)}'; }
+check_mode() { LC_ALL=C ls -ld "$1" | awk 'NR == 1 {print substr($1,1,10)}'; }
 check_member() {
-  local path=$1 encoded mode content target target_path target_mode parent
+  local path=$1 full_path="$WORKTREE/$1" encoded mode content target target_path target_mode parent
   encoded=$(printf '%s' "$path" | check_hex) || return 1
-  mode=$(check_mode "$WORKTREE/$path") || return 1
-  if [ -L "$WORKTREE/$path" ]; then
+  mode=$(check_mode "$full_path") || return 1
+  if [ -L "$full_path" ]; then
     command -v readlink >/dev/null 2>&1 || return 1
     # Directory links and broken links need project stamps; never omit their state.
-    [ -f "$WORKTREE/$path" ] || return 1
-    target_path=$(readlink "$WORKTREE/$path") || return 1
-    case "$target_path" in /*) ;; *) target_path="$WORKTREE/$(dirname "$path")/$target_path" ;; esac
+    [ -f "$full_path" ] || return 1
+    # Keep trailing newlines in the link target. Strip only readlink's terminator.
+    target_path=$(readlink "$full_path" && printf '.') || return 1
+    target_path=${target_path%$'\n.'}
+    target=$(printf '%s\n' "$target_path" | check_hex) || return 1
+    case "$target_path" in /*) ;; *) target_path="${full_path%/*}/$target_path" ;; esac
     [ ! -L "$target_path" ] || return 1
-    parent=$(dirname "$target_path")
-    while [ "$parent" != / ]; do
+    parent=${target_path%/*}
+    while [ -n "$parent" ]; do
       [ ! -L "$parent" ] || return 1
-      parent=$(dirname "$parent")
+      parent=${parent%/*}
     done
-    target=$(readlink "$WORKTREE/$path" | check_hex) || return 1
     target_mode=$(check_mode "$target_path") || return 1
-    content=$(check_hash < "$WORKTREE/$path") || return 1
+    content=$(check_hash < "$target_path") || return 1
     printf 'link\t%s\t%s\t%s\t%s\t%s\n' "$encoded" "$mode" "$target" "$target_mode" "$content"
-  elif [ -f "$WORKTREE/$path" ]; then
-    content=$(check_hash < "$WORKTREE/$path") || return 1
+  elif [ -f "$full_path" ]; then
+    content=$(check_hash < "$full_path") || return 1
     printf 'file\t%s\t%s\t%s\n' "$encoded" "$mode" "$content"
-  elif [ -d "$WORKTREE/$path" ]; then
+  elif [ -d "$full_path" ]; then
     printf 'directory\t%s\t%s\n' "$encoded" "$mode"
   else
     return 1
@@ -75,8 +77,8 @@ check_excludes() {
   done
 }
 # Excluded paths and everything below them are pruned and never hashed.
-check_members() {
-  local input path parent exclude
+check_find_members() {
+  local input parent exclude
   local prune=()
   for exclude in ${EXCLUDES[@]+"${EXCLUDES[@]}"}; do
     [ "${#prune[@]}" -eq 0 ] || prune+=(-o)
@@ -86,19 +88,28 @@ check_members() {
     check_relative "$input" || return 1
     # Refuse hidden directory-link traversal in a declared nested root.
     parent=$input
-    while [ "$parent" != . ]; do
-      parent=$(dirname "$parent")
+    while [[ "$parent" == */* ]]; do
+      parent=${parent%/*}
       [ ! -L "$WORKTREE/$parent" ] || return 1
     done
     if [ "${#prune[@]}" -eq 0 ]; then
       (cd "$WORKTREE" && find "./$input" -print0)
     else
       (cd "$WORKTREE" && find "./$input" \( "${prune[@]}" \) -prune -o -print0)
-    fi |
-      while IFS= read -r -d '' path; do
-        check_member "${path#./}" || exit 1
-      done || return 1
+    fi || return 1
   done
+}
+check_members() {
+  local path
+  # A launcher on PATH can exist without a working Python installation.
+  if command -v python3 >/dev/null 2>&1 &&
+      python3 -I -S -c 'import sys; sys.exit(sys.version_info < (3, 5))' 2>/dev/null; then
+    check_find_members | python3 -I -S "$HERE/check-inputs.py" "$WORKTREE"
+  else
+    check_find_members | while IFS= read -r -d '' path; do
+      check_member "${path#./}" || exit 1
+    done
+  fi
 }
 # This is an observation, not a lock: writers must be quiescent at final gates.
 # Failure still emits a diagnostic manifest; COMPLETE prevents reuse.

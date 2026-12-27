@@ -78,6 +78,20 @@ record_valid() {
     }
   ' "$1"
 }
+# Read the two lookup hints without spawning a process for each old record.
+# Only validate_candidate can authorize reuse, even on an exact match.
+candidate_hint() {
+  local key value id=''
+  HINT_HASH=''
+  while IFS=$'\t' read -r key value; do
+    case "$key" in
+      check_id) id=$value; [ "$id" = "$CHECK_ID" ] || return 1 ;;
+      before_hash) HINT_HASH=$value ;;
+    esac
+    if [ -n "$id" ] && [ -n "$HINT_HASH" ]; then break; fi
+  done < "$1"
+  [ "$id" = "$CHECK_ID" ]
+}
 # CURRENT is supplied by a fresh observation. No writes, commands or event trust.
 validate_candidate() {
   local evidence=$1 dir file actual physical
@@ -149,10 +163,15 @@ mkdir -p "$STORE" || fail 'cannot create evidence store'
 event() { bash "$HERE/drain-log.sh" event "$1" "run_id=$RUN" "attempt_id=$ATTEMPT" actor=helper "${@:2}"; }
 REASON=no-prior-evidence
 if [ "$(check_text_field "$CURRENT" complete)" = true ]; then
+  last_stale=''
   for candidate in "$STORE"/check.*/evidence.md; do
     [ -f "$candidate" ] || continue
-    # Unrelated obligations do not obscure a useful invalidation reason.
-    [ "$(check_field "$candidate" check_id)" = "$CHECK_ID" ] || continue
+    candidate_hint "$candidate" || continue
+    if [ "$HINT_HASH" != "$CURRENT_HASH" ]; then
+      last_stale=$candidate
+      continue
+    fi
+    last_stale=''
     if validate_candidate "$candidate"; then
       FIRST_HASH=$CURRENT_HASH
       observe
@@ -166,6 +185,12 @@ if [ "$(check_text_field "$CURRENT" complete)" = true ]; then
       REASON=$INVALID_REASON
     fi
   done
+  # Preserve the last matching check's diagnostic on a miss. Earlier stale
+  # producers need no artifact reads, even when the evidence store is large.
+  if [ -n "$last_stale" ]; then
+    if validate_candidate "$last_stale"; then REASON=unstable-inputs
+    else REASON=$INVALID_REASON; fi
+  fi
 else
   REASON=$(check_text_field "$CURRENT" reason)
 fi

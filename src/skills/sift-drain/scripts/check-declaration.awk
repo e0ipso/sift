@@ -76,7 +76,8 @@ inside {
   line=substr($0,5); key=line; sub(/:.*/,"",key)
   sub(/^[^:]*:[[:space:]]*/,"",line); line=uncomment(line)
   if(keys[key]++) bad=1
-  if(key=="inputs" || key=="environment" || key=="command") list(key,line)
+  # exclude is optional; check-inputs.sh checks that each entry is inside an input.
+  if(key=="inputs" || key=="environment" || key=="command" || key=="exclude") list(key,line)
   else if(key ~ /^(complete|required|stage|scope|cwd|platform)$/) emit(key,scalar(line))
   else bad=1
 }

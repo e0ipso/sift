@@ -142,6 +142,29 @@ successful preparation may return 2 while the worktree exists. Inspect the diagn
 retain its gap, and resolve readiness before dispatch. A failed preparation attempt ends
 failed only after coordinator disposition/cleanup; retry with a new linked attempt/path.
 
+Two published attempts of one run can be prepared together from one integration commit when
+both sittings are ready, their write scopes are independent, their fresh paths do not overlap,
+and the setup hook, Git hooks and checkout filters can run together within available resources.
+Otherwise use single preparation. Run one pair at a time; tracker changes and landings stay serial.
+
+```sh
+PAIR_STATUS=0
+SIFT_ROOT="$SIFT_ROOT" SIFT_PREPARE_RUN_ID="$RUN_ID" \
+  "$SCRIPTS_DIR/prepare-worktree-pair.sh" --parallel-safe "$BASE_BRANCH" \
+  "$ATTEMPT_ID_1" "$BRANCH_1" "$PROJECT_ROOT_1" \
+  "$ATTEMPT_ID_2" "$BRANCH_2" "$PROJECT_ROOT_2" \
+  > "$PREPARATION_RECEIPTS" 2> "$PREPARATION_DIAGNOSTICS" || PAIR_STATUS=$?
+```
+
+Save both files outside the checkout. Receipts are one tab-separated `attempt_id` and
+`exit_status` row per worker, in input order; diagnostics hold each helper's output under its
+attempt ID. Exit 0 means both succeeded, 1 that either failed, 2 that the arguments, base or
+scratch space were invalid. A TERM, INT or HUP sent only to the parent still waits for both
+setups and writes the receipts before it returns the signal status. Always check both receipts:
+dispatch a status-0 worker after the graph refresh, and apply the single-preparation failure
+rules to each nonzero status. If a receipt is missing, inspect worktrees and event records
+before retrying or dispatching. Each helper records its own preparation span.
+
 ### Spans and waits
 
 The actor doing the work records orientation, implementation, verification, review, landing

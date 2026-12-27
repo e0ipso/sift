@@ -188,6 +188,8 @@ ticket_search_dirs() {
 # collapses adjacent tabs and would shift every field after an empty value.
 # Sort by positive wave, priority and ID. Unkeyed waves and priorities sort last.
 # Temporary leading sort fields are removed before output.
+# For ticket-check, split dependency punctuation and replace the unused title
+# with a resolution flag in this same pass through the front matter.
 ticket_rows() {
   local files=() content_files=() empty_files=() f id archived
   while IFS= read -r f; do
@@ -203,7 +205,7 @@ ticket_rows() {
   done
   {
     if [ "${#content_files[@]}" -gt 0 ]; then
-      awk "$SIFT_FM_AWK"'
+      awk -v mode="${1:-}" "$SIFT_FM_AWK"'
     # Keep this single-quoted shell program free of apostrophes.
     # Use POSIX character classes. Shared scalar helpers remove YAML comments
     # before dequoting, so wave: 1 # required reaches consumers as 1.
@@ -220,6 +222,10 @@ ticket_rows() {
       if (id == "") { id = basename(path); sub(/--.*$/, "", id) }
       w = (wave ~ /^[0-9][0-9]*$/) ? wave + 0 : 0
       key = sprintf("%06d\t%s\t%s", (w > 0) ? w : 999999, (pri == "") ? "zzz" : pri, id)
+      if (mode == "--check") {
+        gsub(/[][,"'"'"']/, " ", deps)
+        title = resolved ? "yes" : "no"
+      }
       printf "%s\t%d\t%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\n",
         key, w, given(pri), id, done, given(status), given(effort),
         given(deps), given(title), path
@@ -229,6 +235,7 @@ ticket_rows() {
       flush()
       path = FILENAME
       id = ""; title = ""; status = ""; pri = ""; effort = ""; wave = ""; deps = ""
+      seen_resolution = resolved = 0
       done = (index(FILENAME, "/archive/") > 0) ? 1 : 0
       infm = ($0 ~ /^---[[:space:]]*$/) ? 1 : 0
       next
@@ -250,6 +257,10 @@ ticket_rows() {
       else if (k == "effort") effort = v
       else if (k == "wave") wave = v
       else if (k == "depends_on") deps = v
+      else if (k == "resolution" && !seen_resolution) {
+        seen_resolution = 1
+        resolved = (length(v) > 0)
+      }
     }
     END { flush() }
       ' "${content_files[@]}"

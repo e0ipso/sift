@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Internal evidence identity functions, sourced by check-evidence.sh.
 check_hash() { git hash-object --stdin; }
-check_hex() { od -An -tx1 | tr -d ' \n'; }
+check_hex() { od -An -v -tx1 | tr -d ' \n'; }
 check_id() {
   case "$1" in ''|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-]*|[._-]*) return 1 ;; esac
   [ "${#1}" -le 128 ]
@@ -23,63 +23,100 @@ check_environment() {
     printf 'env\t%s\t%s\n' "$name" "$(printf '%s\0' "$value" | check_hash)" || return 1
   done
 }
-check_mode() { LC_ALL=C ls -ld "$1" | awk '{print substr($1,1,10)}'; }
+check_mode() { LC_ALL=C ls -ld "$1" | awk 'NR == 1 {print substr($1,1,10)}'; }
 check_member() {
-  local path=$1 encoded mode content target target_path target_mode parent
+  local path=$1 full_path="$WORKTREE/$1" encoded mode content target target_path target_mode parent
   encoded=$(printf '%s' "$path" | check_hex) || return 1
-  mode=$(check_mode "$WORKTREE/$path") || return 1
-  if [ -L "$WORKTREE/$path" ]; then
+  mode=$(check_mode "$full_path") || return 1
+  if [ -L "$full_path" ]; then
     command -v readlink >/dev/null 2>&1 || return 1
     # Directory links and broken links need project stamps; never omit their state.
-    [ -f "$WORKTREE/$path" ] || return 1
-    target_path=$(readlink "$WORKTREE/$path") || return 1
-    case "$target_path" in /*) ;; *) target_path="$WORKTREE/$(dirname "$path")/$target_path" ;; esac
+    [ -f "$full_path" ] || return 1
+    # Keep trailing newlines in the link target. Strip only readlink's terminator.
+    target_path=$(readlink "$full_path" && printf '.') || return 1
+    target_path=${target_path%$'\n.'}
+    target=$(printf '%s\n' "$target_path" | check_hex) || return 1
+    case "$target_path" in /*) ;; *) target_path="${full_path%/*}/$target_path" ;; esac
     [ ! -L "$target_path" ] || return 1
-    parent=$(dirname "$target_path")
-    while [ "$parent" != / ]; do
+    parent=${target_path%/*}
+    while [ -n "$parent" ]; do
       [ ! -L "$parent" ] || return 1
-      parent=$(dirname "$parent")
+      parent=${parent%/*}
     done
-    target=$(readlink "$WORKTREE/$path" | check_hex) || return 1
     target_mode=$(check_mode "$target_path") || return 1
-    content=$(check_hash < "$WORKTREE/$path") || return 1
+    content=$(check_hash < "$target_path") || return 1
     printf 'link\t%s\t%s\t%s\t%s\t%s\n' "$encoded" "$mode" "$target" "$target_mode" "$content"
-  elif [ -f "$WORKTREE/$path" ]; then
-    content=$(check_hash < "$WORKTREE/$path") || return 1
+  elif [ -f "$full_path" ]; then
+    content=$(check_hash < "$full_path") || return 1
     printf 'file\t%s\t%s\t%s\n' "$encoded" "$mode" "$content"
-  elif [ -d "$WORKTREE/$path" ]; then
+  elif [ -d "$full_path" ]; then
     printf 'directory\t%s\t%s\n' "$encoded" "$mode"
   else
     return 1
   fi
 }
-check_members() {
-  local input path parent
+# Escape find pattern characters so that each excluded path matches literally.
+check_find_literal() {
+  local value=$1 out='' c i
+  for ((i = 0; i < ${#value}; i++)); do
+    c=${value:i:1}
+    case "$c" in '*'|'?'|'['|']'|'\\') out="$out\\$c" ;; *) out="$out$c" ;; esac
+  done
+  printf '%s' "$out"
+}
+# Each excluded path must be strictly inside a declared input.
+check_excludes() {
+  local exclude input inside
+  for exclude in ${EXCLUDES[@]+"${EXCLUDES[@]}"}; do
+    check_relative "$exclude" || return 1
+    inside=false
+    for input in "${INPUTS[@]}"; do
+      case "$exclude" in "$input"/*) inside=true ;; esac
+    done
+    [ "$inside" = true ] || return 1
+  done
+}
+# Excluded paths and everything below them are pruned and never hashed.
+check_find_members() {
+  local input parent exclude prune=()
+  for exclude in ${EXCLUDES[@]+"${EXCLUDES[@]}"}; do
+    prune+=(-path "./$(check_find_literal "$exclude")" -prune -o)
+  done
   for input in "${INPUTS[@]}"; do
     check_relative "$input" || return 1
     # Refuse hidden directory-link traversal in a declared nested root.
     parent=$input
-    while [ "$parent" != . ]; do
-      parent=$(dirname "$parent")
+    while [[ "$parent" == */* ]]; do
+      parent=${parent%/*}
       [ ! -L "$WORKTREE/$parent" ] || return 1
     done
-    (cd "$WORKTREE" && find "./$input" -print0) |
-      while IFS= read -r -d '' path; do
-        check_member "${path#./}" || exit 1
-      done || return 1
+    (cd "$WORKTREE" && find "./$input" ${prune[@]+"${prune[@]}"} -print0) || return 1
   done
+}
+check_members() {
+  local path
+  # A launcher on PATH can exist without a working Python installation.
+  if command -v python3 >/dev/null 2>&1 &&
+      python3 -I -S -c 'import sys; sys.exit(sys.version_info < (3, 5))' 2>/dev/null; then
+    check_find_members | python3 -I -S "$HERE/check-inputs.py" "$WORKTREE"
+  else
+    check_find_members | while IFS= read -r -d '' path; do
+      check_member "${path#./}" || exit 1
+    done
+  fi
 }
 # This is an observation, not a lock: writers must be quiescent at final gates.
 # Failure still emits a diagnostic manifest; COMPLETE prevents reuse.
 check_snapshot() {
   local declaration key value config_hash config_after platform cwd_actual
   local complete=true reason=complete seen_complete='' declared_stage='' declared_scope='' declared_cwd='' required=''
-  local INPUTS=() ENVS=() DECLARED_ARGV=() platform_name='' declared_argv_hash
+  local INPUTS=() EXCLUDES=() ENVS=() DECLARED_ARGV=() platform_name='' declared_argv_hash
   config_hash=$(check_hash < "$SIFT/config/config.yaml") || config_hash=unavailable
   if declaration=$(SIFT_CHECK_ID="$CHECK_ID" LC_ALL=C awk -f "$HERE/check-declaration.awk" "$SIFT/config/config.yaml" 2>/dev/null); then
     while IFS=$'\t' read -r key value; do
       case "$key" in
-        inputs) INPUTS+=("$value") ;; environment) ENVS+=("$value") ;;
+        inputs) INPUTS+=("$value") ;; exclude) EXCLUDES+=("$value") ;;
+        environment) ENVS+=("$value") ;;
         command) DECLARED_ARGV+=("$value") ;;
         complete) seen_complete=$value ;; stage) declared_stage=$value ;;
         scope) declared_scope=$value ;; cwd) declared_cwd=$value ;;
@@ -92,6 +129,7 @@ check_snapshot() {
        [ "$LOGICAL_CWD" != "$declared_cwd" ] || [ "$ARGV_HASH" != "$declared_argv_hash" ]; then
       complete=false; reason=incomplete-declaration
     fi
+    if ! check_excludes; then complete=false; reason=incomplete-declaration; fi
   else
     complete=false; reason=incomplete-declaration
   fi

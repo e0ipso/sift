@@ -62,7 +62,7 @@ report() {
 
 # Sorted by ID rather than in dispatch order: every line below leads with the
 # ID, and a repair pass reads down that column.
-ROWS="$(ticket_rows | LC_ALL=C sort -t"$TAB" -k3,3)"
+ROWS="$(ticket_rows --check | LC_ALL=C sort -t"$TAB" -k3,3)"
 if [ -z "$ROWS" ]; then
   echo "OK: 0 ticket file(s) are consistent"
   exit 0
@@ -88,7 +88,7 @@ while read -r count id; do
 done < <(printf '%s\n' "$IDS" | LC_ALL=C sort | uniq -c | awk '$1 > 1 { print $1, $2 }')
 
 # --- Per ticket --------------------------------------------------------------
-while IFS="$TAB" read -r wave _priority id is_done status _effort deps _title file; do
+while IFS="$TAB" read -r wave _priority id is_done status _effort deps resolved file; do
   [ -z "$id" ] && continue
   rel="${file#"$ROOT/"}"
 
@@ -110,27 +110,20 @@ while IFS="$TAB" read -r wave _priority id is_done status _effort deps _title fi
   # wrote is the same broken reference, and the wave that inherits the citation
   # is the one that trips over it.
   if [ "$deps" != "-" ]; then
-    while IFS= read -r dep; do
+    read -r -a dependencies <<< "$deps" || exit 2
+    for dep in ${dependencies[@]+"${dependencies[@]}"}; do
       [ -z "$dep" ] && continue
       case "$IDSET" in *"$TAB$dep$TAB"*) continue ;; esac
       report "- UNRESOLVED DEPENDENCY: $id depends_on $dep, which has no ticket file -> $rel" \
         "correct the ID in 'depends_on', or remove it"
-    done < <(printf '%s\n' "$deps" | awk '
-      # This is a single-quoted shell string; keep awk comments free of
-      # apostrophes. The bracket expression strips the flow-list punctuation and
-      # both quote characters, leaving one bare ID per field.
-      {
-        gsub(/[][,"'"'"']/, " ")
-        for (i = 1; i <= NF; i++) print $i
-      }
-    ')
+    done
   fi
 
   # The bucket and the status are two spellings of one fact.
   case "$is_done:$status" in
     0:open|0:in-progress|0:blocked) ;;
     1:done|1:wontfix|1:superseded)
-      if [ -z "$(fm_value "$file" resolution)" ]; then
+      if [ "$resolved" != yes ]; then
         report "! NO RESOLUTION: $id -> $rel" \
           "write one line into 'resolution:' saying how the ticket ended"
       fi

@@ -93,9 +93,6 @@ with ticketless legacy phase stamps. drain-log.sh report remains the read-only l
 Do not hand-edit RUNLOG.md, event records or evidence manifests. Helpers return structured
 proof. Coordinator source/diff/raw-log reading boundaries remain unchanged.
 
-The evidence helper batches Git hashes when Python 3 is available. The shell
-scanner works without Python. Both read the live inputs on each observation.
-
 Use `find` and `command grep`, or no-ignore search, inside the usually ignored tracker.
 
 ## Wave graph
@@ -138,10 +135,9 @@ Repeat while this wave has dispatchable work:
    Land one commit per ticket, naming its ID and including implementation and tracked tracker changes.
 6. Assign follow-ups to this or later waves. Record their actual origin links under Execution evidence.
 
-   Run `ticket-check.sh` after bookkeeping and fix findings. In the same tool call,
-   on success, collect wave status and the next ticket snapshot and delta. Keep
-   the previous snapshot until you have read all required pages. Report each
-   ticket and every self-filed ID.
+   Run `ticket-check.sh` after bookkeeping and fix findings; on success, collect wave status
+   and the next ticket snapshot and delta in the same tool call. Keep the previous snapshot
+   until you have read all required pages. Report each ticket and every self-filed ID.
    Rebuild the graph and dispatch ready sittings.
 
 **Failure policy:** retry failed tickets once with their failure context.

@@ -78,11 +78,9 @@ check_excludes() {
 }
 # Excluded paths and everything below them are pruned and never hashed.
 check_find_members() {
-  local input parent exclude
-  local prune=()
+  local input parent exclude prune=()
   for exclude in ${EXCLUDES[@]+"${EXCLUDES[@]}"}; do
-    [ "${#prune[@]}" -eq 0 ] || prune+=(-o)
-    prune+=(-path "./$(check_find_literal "$exclude")")
+    prune+=(-path "./$(check_find_literal "$exclude")" -prune -o)
   done
   for input in "${INPUTS[@]}"; do
     check_relative "$input" || return 1
@@ -92,11 +90,7 @@ check_find_members() {
       parent=${parent%/*}
       [ ! -L "$WORKTREE/$parent" ] || return 1
     done
-    if [ "${#prune[@]}" -eq 0 ]; then
-      (cd "$WORKTREE" && find "./$input" -print0)
-    else
-      (cd "$WORKTREE" && find "./$input" \( "${prune[@]}" \) -prune -o -print0)
-    fi || return 1
+    (cd "$WORKTREE" && find "./$input" ${prune[@]+"${prune[@]}"} -print0) || return 1
   done
 }
 check_members() {

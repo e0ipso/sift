@@ -142,13 +142,10 @@ successful preparation may return 2 while the worktree exists. Inspect the diagn
 retain its gap, and resolve readiness before dispatch. A failed preparation attempt ends
 failed only after coordinator disposition/cleanup; retry with a new linked attempt/path.
 
-After publishing two distinct worker attempts in the same run, the coordinator can prepare
-them together from the same integration commit. Use a pair only when both sittings are ready
-and their write scopes are independent. Use fresh worktree paths that resolve to different
-locations. Neither worktree can contain the other. Check that the project setup hook, Git
-hooks and checkout filters can run together within available resources. Use single
-preparation when safety or resource capacity is unknown. Run one pair at a time. Keep tracker
-changes and landings serial.
+Two published attempts of one run can be prepared together from one integration commit when
+both sittings are ready, their write scopes are independent, their fresh paths do not overlap,
+and the setup hook, Git hooks and checkout filters can run together within available resources.
+Otherwise use single preparation. Run one pair at a time; tracker changes and landings stay serial.
 
 ```sh
 PAIR_STATUS=0
@@ -159,17 +156,14 @@ SIFT_ROOT="$SIFT_ROOT" SIFT_PREPARE_RUN_ID="$RUN_ID" \
   > "$PREPARATION_RECEIPTS" 2> "$PREPARATION_DIAGNOSTICS" || PAIR_STATUS=$?
 ```
 
-Save both files outside the checkout. The command waits for both workers and writes one
-tab-separated `attempt_id` and `exit_status` row per worker in input order. Diagnostics
-include each helper's output under its attempt ID. The command exits 0 when both helpers
-succeed, 1 when either helper fails, and 2 when batch arguments are invalid, the base
-cannot be resolved, or scratch space cannot be created. If only the parent receives TERM,
-INT or HUP, it waits for both setups and writes the receipts before returning the signal
-status. Check both receipts even when the command exits nonzero.
-A worker with status 0 can dispatch after the graph refresh. Apply
-the single-preparation failure rules to each nonzero status. If a receipt is missing,
-inspect worktrees and event records before retrying or dispatching. Each helper records
-its own preparation span.
+Save both files outside the checkout. Receipts are one tab-separated `attempt_id` and
+`exit_status` row per worker, in input order; diagnostics hold each helper's output under its
+attempt ID. Exit 0 means both succeeded, 1 that either failed, 2 that the arguments, base or
+scratch space were invalid. A TERM, INT or HUP sent only to the parent still waits for both
+setups and writes the receipts before it returns the signal status. Always check both receipts:
+dispatch a status-0 worker after the graph refresh, and apply the single-preparation failure
+rules to each nonzero status. If a receipt is missing, inspect worktrees and event records
+before retrying or dispatching. Each helper records its own preparation span.
 
 ### Spans and waits
 

@@ -1,9 +1,8 @@
 ---
 type: practice
-title: 'sift-prime creates a slate of tickets, not a single ticket'
+title: 'sift-prime consolidates findings before proposing tickets'
 description: >-
-  Prime the backlog with many tickets for sift-drain; plurality is by wording
-  alone — no floor, quota, or count.
+  Combine related steps for one problem and keep independent outcomes separate.
 tags:
   - sift-prime
   - tickets
@@ -17,7 +16,7 @@ kk_relates_to:
 kk_depends_on: []
 kk_confidence: high
 ---
-sift-prime's job is to fill the roadmap with a coherent slate of tickets that `/sift-drain` can pull. Converging on a single ticket is the rare exception, not the goal. The skill says *tickets* / *issues*, never *a ticket*; there is no floor, quota, or target count — plurality is carried by wording alone.
+After dedupe, compare findings across sweeps before proposing tickets. Combine the steps needed to solve one problem in one reviewable change, preserving all evidence and checks. A slate can contain a single ticket. Independent outcomes stay separate. There is no target count.
 
 <!-- kk:related:start -->
 # Related

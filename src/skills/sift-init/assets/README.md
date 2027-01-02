@@ -314,7 +314,6 @@ source: ""             # where the ticket came from (session, issue URL, review)
 `cluster` optionally names a shared root cause using lowercase letters/digits and single
 internal hyphens. Missing or malformed values give no hint and never fail a run.
 
-Merge findings only when one Direction applies unchanged at every site.
 Separate tickets may share a cluster for joint worker orientation. Preserve each ticket's Direction and archive operation. Sequence overlapping product writes.
 
 `next-ticket.sh --group` selects by wave, then priority, excluding archived and blocked tickets.
@@ -372,6 +371,12 @@ For features, Problem states motivation. Alternatives considered is optional:
 Other types use the four canonical sections.
 
 ## Drafting a ticket
+
+Before proposing tickets, combine related findings that solve one problem and can be
+reviewed, verified and landed together. One Direction can include different steps at
+different sites. Keep the fix, its regression tests and directly affected docs together.
+Preserve each finding's evidence and acceptance criteria. Separate independently
+prioritizable outcomes, even when they touch the same files.
 
 Read each needed schema once as a checklist. Write Markdown directly.
 Use bug-ticket for bugs, feature-ticket for features and task-ticket for other types.
@@ -1008,6 +1013,9 @@ Move and archive reject missing or ambiguous IDs before writing. A move whose ti
 milestone front-matter reports the moved path for manual repair.
 
 ## Updating installed copies
+
+For consolidated proposals, update Prime and refresh the installed README from the new
+sift-init assets. Existing tickets and IDs need no migration.
 
 Update Drain and sift-init together. Run the current sift-init helper to add missing files, preserve existing files and report drift.
 It prints resolved refresh commands even for old installed READMEs. Review local annotations before executing them.

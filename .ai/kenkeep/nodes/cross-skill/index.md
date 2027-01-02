@@ -35,7 +35,7 @@ _None yet._
 - Open [**Sub-agent autonomy is the contract in a sift drain**](../sift-drain/orchestration/practice-sift-drain-sub-agents-decide-for-themselves.md) — Workers decide ordinary judgment calls themselves. The exception is another worker changing their work: they stop and check back with the orchestrator.
 - Open [**The drain orchestrator builds a wave graph of workers**](../sift-drain/orchestration/practice-the-drain-orchestrator-builds-a-wave-graph.md) — Load the wave, graph workers parallel where files do not clash and sequential where they do, rewire as they return.
 ### #sift-prime
-- Open [**sift-prime creates a slate of tickets, not a single ticket**](../sift-prime/practice-sift-prime-creates-a-slate-of-tickets-not-a-single-ticket.md) — Prime the backlog with many tickets for sift-drain; plurality is by wording alone — no floor, quota, or count.
+- Open [**sift-prime consolidates findings before proposing tickets**](../sift-prime/practice-sift-prime-creates-a-slate-of-tickets-not-a-single-ticket.md) — Combine related steps for one problem and keep independent outcomes separate.
 - Open [**Dedupe sift-prime proposals against open/ and archive/**](../sift-prime/practice-dedupe-sift-prime-proposals-against-open-and-archive.md) — Before the user sees a slate, drop anything already present in either bucket — re-proposing a wontfix ends trust.
 - Open [**Ground sift-prime proposals in goal-gap evidence with citations**](../sift-prime/practice-ground-sift-prime-proposals-in-goal-gap-evidence-with-citations.md) — Propose the gap between stated intent and the tree; every item cites file:line or absent: path; the optional prompt is only a scope fence.
 ### #testing

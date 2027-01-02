@@ -13,7 +13,7 @@ _None._
 - Open [**Dedupe sift-prime proposals against open/ and archive/**](practice-dedupe-sift-prime-proposals-against-open-and-archive.md) to learn about: Before the user sees a slate, drop anything already present in either bucket — re-proposing a wontfix ends trust. #sift-prime #tickets #gotcha
 - Open [**Ground sift-prime proposals in goal-gap evidence with citations**](practice-ground-sift-prime-proposals-in-goal-gap-evidence-with-citations.md) to learn about: Propose the gap between stated intent and the tree; every item cites file:line or absent: path; the optional prompt is only a scope fence. #sift-prime #tickets #evidence
 - Open [**Negotiate the sift-prime slate in chat only; reserve IDs in one pass**](practice-negotiate-the-sift-prime-slate-in-chat-only-reserve-ids-in-one-pass.md) to learn about: Negotiate in chat, persistently reserve the slate IDs, then use one batch drafter with shared decisions and bounded reads. #sift-prime #orchestration #agents
-- Open [**sift-prime creates a slate of tickets, not a single ticket**](practice-sift-prime-creates-a-slate-of-tickets-not-a-single-ticket.md) to learn about: Prime the backlog with many tickets for sift-drain; plurality is by wording alone — no floor, quota, or count. #sift-prime #tickets #orchestration
+- Open [**sift-prime consolidates findings before proposing tickets**](practice-sift-prime-creates-a-slate-of-tickets-not-a-single-ticket.md) to learn about: Combine related steps for one problem and keep independent outcomes separate. #sift-prime #tickets #orchestration
 
 ## Components (what exists)
 - Open [**sift-prime: the skill that fills a sift backlog**](map-sift-prime-the-skill-that-fills-a-sift-backlog.md) to learn about: Goal-gap analysis and chat negotiation, followed by persistent ID reservation and batch drafting of wave-assigned tickets. #sift-prime #skills #sift
@@ -21,7 +21,7 @@ _None._
 ## By topic
 
 ### #sift-prime
-- Open [**sift-prime creates a slate of tickets, not a single ticket**](practice-sift-prime-creates-a-slate-of-tickets-not-a-single-ticket.md) — Prime the backlog with many tickets for sift-drain; plurality is by wording alone — no floor, quota, or count.
+- Open [**sift-prime consolidates findings before proposing tickets**](practice-sift-prime-creates-a-slate-of-tickets-not-a-single-ticket.md) — Combine related steps for one problem and keep independent outcomes separate.
 - Open [**Dedupe sift-prime proposals against open/ and archive/**](practice-dedupe-sift-prime-proposals-against-open-and-archive.md) — Before the user sees a slate, drop anything already present in either bucket — re-proposing a wontfix ends trust.
 - Open [**Ground sift-prime proposals in goal-gap evidence with citations**](practice-ground-sift-prime-proposals-in-goal-gap-evidence-with-citations.md) — Propose the gap between stated intent and the tree; every item cites file:line or absent: path; the optional prompt is only a scope fence.
 ### #tickets

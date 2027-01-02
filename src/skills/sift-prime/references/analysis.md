@@ -18,8 +18,8 @@ Do not propose practices, defaults or architecture the project has not adopted.
 Rule markers: `tests/static/readme-rule-citations.test.sh`.
 
 Every claim needs `file:line` for existing code or `absent: <path>` for an exact path
-checked and missing. Drop uncitable candidates. Lower priority does not excuse missing
-evidence; the drafter cannot supply it later.
+checked and missing. Drop uncitable sites even in low-priority findings. The drafter
+cannot supply missing evidence later.
 
 ```text
 @RULE: README.md 5 Claims about code cite
@@ -39,7 +39,7 @@ cases. `tests/static/prime-scope-contract.test.sh` checks this boundary.
 
 ## The sweep dimensions
 
-Each dimension assigns the matching ticket `type` and category folder.
+Each dimension suggests a provisional `type` for its findings.
 
 Pins: `tests/static/skill-prose-pins.test.sh`.
 
@@ -73,32 +73,6 @@ why:      <one line: what is wrong or missing, and who it costs>
 evidence: <file:line, or absent: <path>; one or more>
 ```
 
-The drafter uses `why` for Problem and copies `evidence` verbatim.
-
-## Plurality
-
-There is no target count. Propose every qualifying candidate; the user chooses survivors.
-
-## Clustering rules
-
-Cluster by root cause after the evidence bar and before dedupe. Milestones later group
-survivors by outcome.
-
-### The one-Direction test
-
-Merge sites only when one `## Direction` applies unchanged to each. Write it to check.
-Separate sites that need different actions, even if their symptoms match.
-
-### One citation per site
-
-Keep and show one `file:line` citation per site. Drop uncitable members. The user may split,
-merge or remove sites during negotiation.
-
-### Split tickets keep the cluster
-
-Different Directions or milestones require separate tickets. If they share a root cause,
-assign the same optional kebab-case `cluster`. A shared symptom alone does not qualify.
-
 ## Dedupe
 
 After the sweep, query each surviving candidate separately:
@@ -123,6 +97,27 @@ repeat the query before judging duplicates.
 
 If an open ticket's evidence is stale, note it beside the slate. Do not rewrite it or
 propose it as new work.
+
+## Consolidate before the first proposal
+
+Compare surviving findings across all dimensions and scope slices. Each ticket costs
+a commit and bookkeeping, even in a shared dispatch. Prefer one ticket when you can
+name one concrete problem and review, verify and land the work together. Different
+steps, files or sweep types can belong in one Direction. State how each step solves
+or verifies the problem. Ask the sweep agent about gaps before merging. There is no
+target count.
+
+For example, combine rejection of an invalid option in two entry points, regression
+cases for both and the corrected help text in one bug ticket. Keep an unrelated exit
+status bug in the same parser separate. Split when outcomes need independent priority,
+milestones, prerequisite landings or rollback. Separate tickets with a shared root
+cause may use the same kebab-case `cluster`. A shared symptom alone does not qualify.
+
+Before showing the slate, account for every surviving finding exactly once. Choose the
+primary problem's type and matching category, combine the reasons into one `why` and
+estimate the whole change. Keep every citation verbatim and a checkable criterion for
+each part. Carry forward external dependencies, redirect dependents to the combined
+row and recompute waves. Reject a merge that creates a dependency cycle.
 
 ## Chat-only negotiation
 

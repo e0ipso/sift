@@ -64,7 +64,10 @@ and report only inside it. Without a fence, sweep at full breadth.
 
 ### Synthesize milestones
 
-After dedupe, assign milestones using the findings and existing milestone definitions.
+Dedupe individual findings, then consolidate across sweeps before showing the first slate.
+Propose one row per problem that can land as one reviewable change, including all related
+steps, evidence and checks. A single row is fine. Assign milestones using these proposals
+and existing milestone definitions.
 Ask the same sweep agent a focused follow-up if evidence is missing. Include shared
 interfaces, defaults and acceptance criteria in the proposed slate.
 
@@ -79,7 +82,7 @@ findings express several outcomes, propose named milestones.
 Present proposed milestones, then the slate. Include each row's title, type, priority, effort, milestone, rationale, citations, dependencies and wave.
 Independent rows start in Wave 1. Other rows use the first wave after all slate dependencies.
 
-Show all clustered citations and IDs removed by dedupe.
+Show the included work and citations for each row and the IDs removed by dedupe.
 
 Ask for agreement and apply requested changes. Negotiate in chat without creating files before approval.
 The user decides the ticket count.

@@ -1,6 +1,6 @@
 ---
 schema_version: 3
-nodes_hash: 'sha256:4147447674b737ebf03020f27102442eae95edfa33bbb0b3e178148deaf277a1'
+nodes_hash: 'sha256:8ea8e1c309e57f8fd3a840c347ff980298303c0cb9116d21e0db5b5f76025bbb'
 node_count: 97
 ---
 # kenkeep Graph
@@ -679,7 +679,7 @@ Total nodes: 97
 ## practice-sift-prime-creates-a-slate-of-tickets-not-a-single-ticket
 
 - **kind:** practice
-- **title:** sift-prime creates a slate of tickets, not a single ticket
+- **title:** sift-prime consolidates findings before proposing tickets
 - **path:** sift-prime/practice-sift-prime-creates-a-slate-of-tickets-not-a-single-ticket.md
 - **tags:** sift-prime, tickets, orchestration
 - **relates_to:** map-sift-prime-the-skill-that-fills-a-sift-backlog
